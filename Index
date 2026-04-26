@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAT Die Mobile Inspection</title>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    margin: 12px;
+    background: #f4f4f4;
+}
+
+h2 {
+    margin: 8px 0;
+}
+
+.controls {
+    background: white;
+    padding: 10px;
+    border-radius: 8px;
+    margin-bottom: 10px;
+}
+
+label {
+    display: inline-block;
+    width: 90px;
+    margin-top: 6px;
+}
+
+input {
+    width: 80px;
+    margin: 3px;
+}
+
+button {
+    padding: 10px;
+    margin-top: 8px;
+    font-size: 16px;
+}
+
+#wrap {
+    position: relative;
+    display: inline-block;
+    border: 2px solid #333;
+    background: white;
+    max-width: 100%;
+    overflow: auto;
+}
+
+#satImage {
+    display: block;
+    max-width: 100%;
+}
+
+.die {
+    position: absolute;
+    border: 1px solid cyan;
+    background: rgba(0, 255, 255, 0.08);
+    color: yellow;
+    font-size: 10px;
+    text-shadow: 1px 1px 2px black;
+    box-sizing: border-box;
+    user-select: none;
+}
+
+.die.bad {
+    background: rgba(255, 0, 0, 0.55);
+    border: 2px solid red;
+}
+
+#info {
+    font-weight: bold;
+    margin-top: 8px;
+}
+</style>
+</head>
+
+<body>
+
+<h2>SAT Die 手機檢查工具</h2>
+
+<div class="controls">
+    <input type="file" id="fileInput" accept="image/*"><br>
+
+    <label>START_X</label><input id="startX" type="number" value="100"><br>
+    <label>START_Y</label><input id="startY" type="number" value="100"><br>
+    <label>DIE_W</label><input id="dieW" type="number" value="80"><br>
+    <label>DIE_H</label><input id="dieH" type="number" value="80"><br>
+    <label>PITCH_X</label><input id="pitchX" type="number" value="80"><br>
+    <label>PITCH_Y</label><input id="pitchY" type="number" value="80"><br>
+    <label>COLS</label><input id="cols" type="number" value="10"><br>
+    <label>ROWS</label><input id="rows" type="number" value="8"><br>
+
+    <button onclick="drawGrid()">套用 / 更新 Grid</button>
+    <button onclick="clearBad()">全部設為 OK</button>
+    <button onclick="exportCSV()">輸出 inspection_result.csv</button>
+
+    <div id="info">BAD 數量：0</div>
+</div>
+
+<div id="wrap">
+    <img id="satImage">
+</div>
+
+<script>
+const fileInput = document.getElementById("fileInput");
+const img = document.getElementById("satImage");
+const wrap = document.getElementById("wrap");
+const info = document.getElementById("info");
+
+let badSet = new Set();
+let dieList = [];
+let naturalW = 0;
+let naturalH = 0;
+
+fileInput.addEventListener("change", function () {
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    const url = URL.createObjectURL(file);
+    img.src = url;
+
+    img.onload = function () {
+        naturalW = img.naturalWidth;
+        naturalH = img.naturalHeight;
+        badSet.clear();
+        drawGrid();
+    };
+});
+
+function num(id) {
+    return Number(document.getElementById(id).value);
+}
+
+function clearGrid() {
+    document.querySelectorAll(".die").forEach(e => e.remove());
+}
+
+function drawGrid() {
+    if (!img.src) {
+        alert("請先選擇 SAT 圖片");
+        return;
+    }
+
+    clearGrid();
+    dieList = [];
+    badSet.clear();
+
+    const startX = num("startX");
+    const startY = num("startY");
+    const dieW = num("dieW");
+    const dieH = num("dieH");
+    const pitchX = num("pitchX");
+    const pitchY = num("pitchY");
+    const cols = num("cols");
+    const rows = num("rows");
+
+    const displayW = img.clientWidth;
+    const displayH = img.clientHeight;
+
+    const sx = displayW / naturalW;
+    const sy = displayH / naturalH;
+
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            const px = startX + x * pitchX;
+            const py = startY + y * pitchY;
+
+            if (px >= naturalW || py >= naturalH) continue;
+
+            const cell = document.createElement("div");
+            cell.className = "die";
+
+            cell.style.left = (px * sx) + "px";
+            cell.style.top = (py * sy) + "px";
+            cell.style.width = (dieW * sx) + "px";
+            cell.style.height = (dieH * sy) + "px";
+
+            cell.textContent = x + "," + y;
+
+            const key = x + "," + y;
+
+            cell.onclick = function () {
+                if (badSet.has(key)) {
+                    badSet.delete(key);
+                    cell.classList.remove("bad");
+                } else {
+                    badSet.add(key);
+                    cell.classList.add("bad");
+                }
+                updateInfo();
+            };
+
+            wrap.appendChild(cell);
+
+            dieList.push({
+                x: x,
+                y: y,
+                pixel_x: px,
+                pixel_y: py,
+                width: dieW,
+                height: dieH
+            });
+        }
+    }
+
+    updateInfo();
+}
+
+function updateInfo() {
+    info.textContent = "BAD 數量：" + badSet.size;
+}
+
+function clearBad() {
+    badSet.clear();
+    document.querySelectorAll(".die").forEach(e => e.classList.remove("bad"));
+    updateInfo();
+}
+
+function exportCSV() {
+    if (dieList.length === 0) {
+        alert("沒有 grid 資料，請先套用 Grid");
+        return;
+    }
+
+    let csv = "x,y,status,pixel_x,pixel_y,width,height\n";
+
+    dieList.forEach(die => {
+        const key = die.x + "," + die.y;
+        const status = badSet.has(key) ? "BAD" : "OK";
+
+        csv += [
+            die.x,
+            die.y,
+            status,
+            die.pixel_x,
+            die.pixel_y,
+            die.width,
+            die.height
+        ].join(",") + "\n";
+    });
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "inspection_result.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+    URL.revokeObjectURL(url);
+}
+</script>
+
+</body>
+</html>
